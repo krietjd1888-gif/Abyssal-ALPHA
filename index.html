@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Abyssal research facility</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#06141c">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#06141c;--ink:#d8f3ee;--glow:#5ff2d6;--coral:#ff8a5c}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+canvas{display:block;touch-action:none}
+#load{position:fixed;inset:0;z-index:5;background:var(--bg);display:grid;place-content:center;text-align:center;gap:14px;padding:24px;transition:opacity .6s}
+#load h1{font:400 34px Georgia,serif;letter-spacing:.08em}
+#bar{width:220px;height:3px;background:#17333d;margin:auto}
+#bar i{display:block;height:100%;width:0;background:var(--glow);transition:width .25s}
+#hud{position:fixed;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none}
+#q{display:flex;gap:4px;pointer-events:auto}
+button{font:inherit;color:var(--ink);background:#0b222ccc;border:1px solid #2c5a63;border-radius:8px;padding:8px 12px}
+button.on{background:var(--glow);color:var(--bg)}
+#jump{position:fixed;right:22px;bottom:calc(28px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;touch-action:none}
+#stick{position:fixed;width:110px;height:110px;margin:-55px;border:2px solid #5ff2d666;border-radius:50%;display:none;pointer-events:none}
+#stick i{position:absolute;left:31px;top:31px;width:44px;height:44px;border-radius:50%;background:#5ff2d699}
+#zone{position:fixed;top:calc(52px + env(safe-area-inset-top));left:12px;pointer-events:none;letter-spacing:.06em}
+[hidden]{display:none!important}
+#obj,#inv{position:fixed;left:12px;right:12px;pointer-events:none;text-shadow:0 1px 3px #000}
+#obj{top:calc(76px + env(safe-area-inset-top));color:var(--glow)}
+#inv{top:calc(116px + env(safe-area-inset-top));font-size:12px}
+#cross{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff9;pointer-events:none}
+#prompt,#toast{position:fixed;left:50%;transform:translateX(-50%);width:max-content;max-width:90%;background:#04141ae6;padding:8px 14px;border-radius:8px;pointer-events:none;text-align:center}
+#prompt{top:57%}#toast{top:34%;border:1px solid var(--coral)}
+#use{position:fixed;right:22px;bottom:calc(116px + env(safe-area-inset-bottom));width:72px;height:72px;border-radius:50%;background:var(--coral);color:var(--bg);font-weight:700;touch-action:none}
+#panel{position:fixed;inset:0;z-index:4;display:grid;place-items:center;background:#000a;padding:16px}
+#panel section{width:100%;max-width:460px;max-height:100%;overflow:auto;background:#031a18;border:2px solid var(--glow);border-radius:10px;padding:18px;font-family:ui-monospace,monospace;box-shadow:0 0 30px #5ff2d644}
+#panel h2{font-size:17px;color:var(--glow);border-bottom:1px solid #2c5a63;padding-bottom:8px}
+#panel p{white-space:pre-line;line-height:1.6;font-size:15px;margin:14px 0}
+#panel nav{display:grid;gap:8px}#panel button{padding:13px}
+/* 16:9 frame: the transform makes every fixed element position itself inside body */
+:root{--w:min(100vw,177.78vh);--h:min(100vh,56.25vw)}
+@supports (height:100dvh){:root{--w:min(100dvw,177.78dvh);--h:min(100dvh,56.25dvw)}}
+html{background:#000}
+body{position:fixed;left:50%;top:50%;width:var(--w);height:var(--h);transform:translate(-50%,-50%)}
+#panel section{max-height:calc(var(--h) - 16px)}
+#panel{padding:8px}
+@media (max-height:500px),(max-width:700px){
+  #zone{top:40px;font-size:11px}#obj{top:56px;font-size:11px}#inv{top:86px;font-size:10px}
+  #hud{top:4px;font-size:11px}#q button{padding:4px 8px}
+  #jump,#use{width:52px;height:52px;padding:0;right:12px}#jump{bottom:10px}#use{bottom:70px}
+  #prompt,#toast{font-size:11px;padding:5px 10px}
+  #panel section{padding:10px}#panel p{font-size:12px;margin:8px 0;line-height:1.4}#panel button{padding:7px}
+}
+@media (orientation:portrait){
+  html::after{content:"Rotate your device for a larger view";position:fixed;left:0;right:0;bottom:12%;text-align:center}
+  #inv{display:none}
+}
+</style>
+</head>
+<body>
+<div id="load"><h1>Abyssal</h1><div id="bar"><i></i></div><p id="msg">Loading renderer</p></div>
+<div id="hud"><span id="fps"></span><div id="q"><button data-q="low">Low</button><button data-q="medium">Medium</button><button data-q="high">High</button></div></div>
+<div id="zone"></div><div id="obj"></div><div id="inv"></div><div id="cross"></div><div id="prompt" hidden></div><div id="toast" hidden></div>
+<button id="use" hidden>Use</button>
+<div id="panel" hidden><section><h2></h2><p></p><nav></nav></section></div>
+<button id="jump">Jump</button>
+<div id="stick"><i></i></div>
+
+<script type="module">
+const $ = s => document.querySelector(s);
+const progress = (p, text) => { $('#bar i').style.width = p + '%'; $('#msg').textContent = text; };
+const nextFrame = () => new Promise(r => requestAnimationFrame(r));
+
+/* ===== CONFIG ===== */
+const QUALITY = {
+  low:    { dpr: 1,   shadow: 0,    particles: 150,  lamps: false },
+  medium: { dpr: 1.5, shadow: 1024, particles: 500,  lamps: true },
+  high:   { dpr: 2,   shadow: 2048, particles: 1200, lamps: true }
+};
+const PLAYER = { radius: .4, height: 1.7, eye: 1.55, speed: 5, sprint: 8.5, jump: 7, gravity: 20, step: .55 };
+
+progress(15, 'Downloading Three.js');
+let THREE;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+} catch (e) {
+  progress(15, 'Three.js could not load. Check your connection and reload.');
+  throw e;
+}
+
+/* ===== PHYSICS: register any solid as an axis-aligned box ===== */
+class Physics {
+  boxes = [];
+  add(mesh) { mesh.updateMatrixWorld(true); this.boxes.push(new THREE.Box3().setFromObject(mesh)); }
+  hit(p) {
+    const r = PLAYER.radius;
+    return this.boxes.find(b =>
+      p.x + r > b.min.x && p.x - r < b.max.x &&
+      p.z + r > b.min.z && p.z - r < b.max.z &&
+      p.y + PLAYER.height > b.min.y && p.y < b.max.y - .001);
+  }
+}
+
+/* ===== INPUT: touch, mouse, keyboard ===== */
+class Input {
+  keys = new Set(); move = { x: 0, y: 0 }; look = { x: 0, y: 0 }; jump = false;
+  constructor(canvas) {
+    let stickId = null, lookId = null, origin, last;
+    const stick = $('#stick'), knob = $('#stick i');
+    canvas.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse') canvas.requestPointerLock?.()?.catch?.(() => {});
+      canvas.setPointerCapture?.(e.pointerId);
+      if (e.pointerType === 'touch' && e.clientX < document.body.getBoundingClientRect().left + document.body.clientWidth / 2 && stickId === null) {
+        stickId = e.pointerId; origin = { x: e.clientX, y: e.clientY };
+        Object.assign(stick.style, { display: 'block', left: origin.x - document.body.getBoundingClientRect().left + 'px', top: origin.y - document.body.getBoundingClientRect().top + 'px' });
+      } else if (lookId === null) { lookId = e.pointerId; last = { x: e.clientX, y: e.clientY }; }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (e.pointerId === stickId) {
+        let x = (e.clientX - origin.x) / 50, y = (e.clientY - origin.y) / 50;
+        const l = Math.max(1, Math.hypot(x, y)); x /= l; y /= l;
+        this.move = { x, y: -y };
+        knob.style.transform = `translate(${x * 35}px,${y * 35}px)`;
+      } else if (e.pointerId === lookId && !document.pointerLockElement) {
+        this.look.x += e.clientX - last.x; this.look.y += e.clientY - last.y;
+        last = { x: e.clientX, y: e.clientY };
+      }
+    });
+    const end = e => {
+      if (e.pointerId === stickId) { stickId = null; this.move = { x: 0, y: 0 }; stick.style.display = 'none'; knob.style.transform = ''; }
+      if (e.pointerId === lookId) lookId = null;
+    };
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => canvas.addEventListener(t, end));
+    addEventListener('mousemove', e => { if (document.pointerLockElement) { this.look.x += e.movementX; this.look.y += e.movementY; } });
+    addEventListener('keydown', e => { this.keys.add(e.code); if (e.code === 'Space') { this.jump = true; e.preventDefault(); } });
+    addEventListener('keyup', e => this.keys.delete(e.code));
+    addEventListener('blur', () => this.keys.clear());
+    $('#jump').addEventListener('pointerdown', () => this.jump = true);
+  }
+  axis() {
+    const k = (a, b) => this.keys.has(a) || this.keys.has(b) ? 1 : 0;
+    const x = this.move.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft');
+    const y = this.move.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown');
+    const l = Math.max(1, Math.hypot(x, y));
+    return { x: x / l, y: y / l };
+  }
+}
+
+/* ===== PLAYER CONTROLLER ===== */
+class Player {
+  pos = new THREE.Vector3(0, 0, 16); yaw = 0; pitch = .05; vy = 0; grounded = true; lift = 0;
+  update(dt, input, physics) {
+    this.lift *= Math.exp(-12 * dt); // ease the camera after a step
+    const { x, y } = input.axis();
+    const speed = input.keys.has('ShiftLeft') ? PLAYER.sprint : PLAYER.speed;
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    this.slide('x', (c * x - s * y) * speed * dt, physics);
+    this.slide('z', (-s * x - c * y) * speed * dt, physics);
+    if (input.jump && this.grounded) this.vy = PLAYER.jump;
+    input.jump = false;
+    this.vy -= PLAYER.gravity * dt;
+    this.pos.y += this.vy * dt;
+    this.grounded = false;
+    const b = physics.hit(this.pos);
+    if (b) {
+      if (this.vy <= 0) { this.pos.y = b.max.y; this.grounded = true; }
+      else this.pos.y = b.min.y - PLAYER.height;
+      this.vy = 0;
+    }
+    if (this.pos.y <= 0) { this.pos.y = 0; this.vy = 0; this.grounded = true; }
+  }
+  slide(axis, d, physics) {
+    const before = this.pos[axis];
+    this.pos[axis] = Math.max(-45, Math.min(45, before + d));
+    const b = physics.hit(this.pos);
+    if (!b) return;
+    const y = this.pos.y;
+    if (this.grounded && b.max.y - y <= PLAYER.step) {
+      this.pos.y = b.max.y;
+      if (!physics.hit(this.pos)) { this.lift = Math.max(-1, this.lift - (this.pos.y - y)); return; }
+      this.pos.y = y;
+    }
+    this.pos[axis] = before;
+  }
+}
+
+/* ===== WORLD: abyssal research facility ===== */
+function panelTexture(base) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${i % 2 ? '0,0,0' : '210,255,250'},${Math.random() * .1})`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 3, 2); }
+  g.strokeStyle = '#0008'; g.lineWidth = 4; g.strokeRect(0, 0, 128, 128);
+  g.fillStyle = '#0007'; for (const x of [10, 114]) for (const y of [10, 114]) g.fillRect(x, y, 4, 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+const ROOMS = [ // name, x, z, lamp colour, fog colour
+  ['Server Vault', -25, -24, 0x3f7dff, 0x071226], ['Reactor Hall', 0, -24, 0xff7a3d, 0x1d1210], ['Deep Observatory', 25, -24, 0x46b4ff, 0x06202e],
+  ['Research Lab', -25, 0, 0xd5fff2, 0x123038], ['Central Atrium', 0, 0, 0x5ff2d6, 0x0b2b36], ['Cargo Storage', 25, 0, 0xffc466, 0x1c1a14],
+  ['Crew Quarters', -20, 24, 0xffa078, 0x1a1418], ['Security Checkpoint', 0, 24, 0xff4a4a, 0x160d12], ['Lift and Upper Gallery', 20, 24, 0x8fb8ff, 0x0b1c30]
+];
+
+const NEED = { 0: ['power'], 1: ['red'], 2: ['power'], 3: ['blue'], 5: ['blue'] };
+const roomAt = (x, z) => z > 12 ? (x < -3 ? 6 : x > 3 ? 8 : 7) : (z < -12 ? 0 : 3) + (x < -14 ? 0 : x > 14 ? 2 : 1);
+class World {
+  state = {}; items = [];
+  locked(d) { return d.req.some(k => k === 'power' ? !this.state.power : !d.unlocked); }
+  lamps = []; doors = []; spin = []; signs = []; batches = new Map(); last = 0; room = -1;
+  constructor(scene, physics) {
+    this.scene = scene; this.physics = physics;
+    const std = (color, roughness = .6, metalness = .4, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
+    const lit = (color, i = 1.6) => std(color, .4, 0, { emissive: color, emissiveIntensity: i });
+    const M = this.M = {
+      wall: std(0xffffff, .65, .35, { map: panelTexture('#64818a') }), floor: std(0xffffff, .35, .6, { map: panelTexture('#2c444c') }),
+      dark: std(0x17282f, .5, .7), steel: std(0x8fa3a8, .28, .85), rust: std(0x8a4f32, .75, .45), yellow: std(0xd9a62e, .55, .3),
+      white: std(0xd8e4e2, .4, .1), cloth: std(0x4d5f7a, .95, 0), cyan: lit(0x4ff0d0), orange: lit(0xff8a3c), red: lit(0xff3344), blue: lit(0x4488ff), led: lit(0x55ff88, 2),
+      glass: std(0x9fe8ff, .04, .9, { transparent: true, opacity: .13, depthWrite: false })
+    };
+    this.boxGeo = new THREE.BoxGeometry(1, 1, 1); this.cylGeo = new THREE.CylinderGeometry(1, 1, 1, 12);
+    this.shell(); this.furnish(); this.flush(); this.ocean();
+    this.elevator = { y: .05, target: .05, box: new THREE.Box3(new THREE.Vector3(8, -.25, 14), new THREE.Vector3(12, .05, 18)) };
+    this.elevator.mesh = this.mesh(this.boxGeo, M.yellow, 10, -.1, 16); this.elevator.mesh.scale.set(3.95, .3, 3.95);
+    physics.boxes.push(this.elevator.box);
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffffff, 45, 22, 1.6); scene.add(l); this.lamps.push(l); }
+  }
+  mesh(geo, mat, x, y, z) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; this.scene.add(m); return m; }
+  put(geo, mat, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) { // queued for instancing: one draw call per shape and material
+    const key = geo.uuid + mat.uuid, o = new THREE.Object3D();
+    o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(rx, ry, rz); o.updateMatrix();
+    if (!this.batches.has(key)) this.batches.set(key, { geo, mat, list: [] });
+    this.batches.get(key).list.push(o.matrix);
+  }
+  solid(x, y, z, w, h, d) { this.physics.boxes.push(new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, y, z), new THREE.Vector3(w, h, d))); }
+  box(mat, x, y, z, w, h, d, solid = true) { this.put(this.boxGeo, mat, x, y, z, w, h, d); if (solid) this.solid(x, y, z, w, h, d); }
+  cyl(mat, x, y, z, r, len, axis = 'y', solid = false) {
+    this.put(this.cylGeo, mat, x, y, z, r, len, r, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
+    if (solid) this.solid(x, y, z, r * 1.7, len, r * 1.7);
+  }
+  flush() {
+    for (const { geo, mat, list } of this.batches.values()) {
+      const m = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((mx, i) => m.setMatrixAt(i, mx));
+      m.castShadow = !mat.transparent; m.receiveShadow = true; this.scene.add(m);
+    }
+  }
+  // a run along one axis: ax 'x' runs along x at z = at
+  run(mat, ax, at, a, b, y, h, t = .5, solid = true) {
+    const n = Math.max(1, Math.round((b - a) / 4)), s = (b - a) / n;
+    for (let i = 0; i < n; i++) { const c = a + s * (i + .5); ax === 'x' ? this.box(mat, c, y + h / 2, at, s, h, t, solid) : this.box(mat, at, y + h / 2, c, t, h, s, solid); }
+  }
+  wall(ax, at, a, b, h, doors) {
+    let from = a;
+    for (const d of doors) {
+      this.run(this.M.wall, ax, at, from, d - 2, 0, h); from = d + 2;
+      this.run(this.M.wall, ax, at, d - 2, d + 2, 3.6, h - 3.6);
+      for (const e of [-2.1, 2.1]) this.run(this.M.yellow, ax, at, d + e - .12, d + e + .12, 0, 3.6, .7);
+      const leaves = [-1, 1].map(side => {
+        const m = this.mesh(this.boxGeo, this.M.steel, ax === 'x' ? d + side : at, 1.8, ax === 'x' ? at : d + side);
+        m.scale.set(ax === 'x' ? 2 : .22, 3.6, ax === 'x' ? .22 : 2);
+        const stripe = new THREE.Mesh(this.boxGeo, this.M.cyan); stripe.scale.set(ax === 'x' ? .06 : 1.2, .7, ax === 'x' ? 1.2 : .06);
+        stripe.position.x = ax === 'x' ? -side * .4 : 0; stripe.position.z = ax === 'x' ? 0 : -side * .4; m.add(stripe);
+        return { m, side };
+      });
+      const x = ax === 'x' ? d : at, z = ax === 'x' ? at : d;
+      const box = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x, 1.8, z), new THREE.Vector3(ax === 'x' ? 4 : .4, 3.6, ax === 'x' ? .4 : 4));
+      this.physics.boxes.push(box);
+      const sides = ax === 'x' ? [[d, at - 2], [d, at + 2]] : [[at - 2, d], [at + 2, d]];
+      const req = [...new Set(sides.flatMap(([a, b]) => NEED[roomAt(a, b)] || []))];
+      this.doors.push({ ax, x, z, d, leaves, box, req, closed: box.clone(), open: 0 });
+    }
+    this.run(this.M.wall, ax, at, from, b, 0, h);
+  }
+  window(ax, at, a, b, y = 0) {
+    const M = this.M;
+    this.run(M.wall, ax, at, a, b, y, .8); this.run(M.wall, ax, at, a, b, y + 4.2, .8);
+    this.run(M.wall, ax, at, a, a + 1, y + .8, 3.4); this.run(M.wall, ax, at, b - 1, b, y + .8, 3.4);
+    this.run(M.glass, ax, at, a + 1, b - 1, y + .8, 3.4, .12);
+    for (let c = a + 1; c <= b - 1; c += (b - a - 2) / Math.ceil((b - a - 2) / 4)) this.run(M.dark, ax, at, c - .1, c + .1, y + .8, 3.4, .6, false);
+    this.run(M.cyan, ax, at - Math.sign(at) * .3, a + 1, b - 1, y + .78, .06, .08, false);
+  }
+  shell() {
+    const M = this.M;
+    for (let x = -34; x <= 34; x += 4) for (let z = -34; z <= 34; z += 4) this.box(M.floor, x, -.09, z, 4, .2, 4, false);
+    this.wall('x', -12, -36, 36, 5, [-25, 0, 25]);
+    this.wall('x', 12, -36, -3, 5, [-25]); this.wall('x', 12, -3, 3, 5, [0]); this.wall('x', 12, 3, 36, 10, [25]);
+    this.wall('z', -14, -36, 12, 5, [-24, 0]); this.wall('z', 14, -36, 12, 5, [-24, 0]);
+    this.wall('z', -3, 12, 36, 5, [24]); this.wall('z', 3, 12, 36, 10, [24]);
+    for (const [a, b] of [[-36, -14], [-14, 14], [14, 36]]) this.window('x', -36, a, b);
+    for (const at of [-36, 36]) { this.window('z', at, -36, -12); this.window('z', at, -12, 12); }
+    this.window('z', -36, 12, 36); this.window('x', 36, -36, -3); this.window('x', 36, -3, 3);
+    for (const y of [0, 5]) { this.window('x', 36, 3, 36, y); this.window('z', 36, 12, 36, y); }
+    const ceil = (x, z, w, d, y) => { const m = this.mesh(new THREE.PlaneGeometry(w, d), M.dark, x, y, z); m.rotation.x = Math.PI / 2; };
+    ceil(0, -12, 72, 48, 5); ceil(-19.5, 24, 33, 24, 5); ceil(0, 24, 6, 24, 5); ceil(19.5, 24, 33, 24, 10);
+    for (const [, x, z] of ROOMS) { // ceiling beams, light strips and overhead pipes
+      const y = x > 3 && z > 12 ? 9.9 : 4.9, w = z > 12 ? (x ? 30 : 5) : (x ? 20 : 26);
+      for (let k = -8; k <= 8; k += 8) { this.box(M.dark, x, y - .12, z + k, w, .25, .4, false); this.box(M.white, x, y - .28, z + k, w * .5, .05, .15, false); }
+      this.cyl(M.rust, x - w * .4, y - .55, z, .22, 23, 'z'); this.cyl(M.steel, x - w * .4 + .55, y - .45, z, .12, 23, 'z');
+      this.cyl(M.dark, x + w * .4, y - .4, z, .07, 23, 'z');
+    }
+    // upper gallery: deck, supports, rails
+    this.box(M.floor, 19.5, 4.85, 27, 32.5, .3, 18);
+    for (const x of [14, 24, 32]) this.cyl(M.steel, x, 2.35, 19, .3, 4.7, 'y', true);
+    for (const [a, b] of [[3.2, 8], [12, 36]]) { this.run(M.glass, 'x', 18.1, a, b, 5, 1.1, .1); this.run(M.yellow, 'x', 18.1, a, b, 6.1, .1, .18, false); }
+    for (const x of [7.8, 12.2]) for (const z of [14, 17.8]) this.box(M.dark, x, 3.5, z, .2, 7, .2);
+  }
+  sign(text, x, y, z, ry = 0, w = 4, color = '#8fffe6') {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const g = c.getContext('2d'); g.fillStyle = '#04141a'; g.fillRect(0, 0, 512, 96);
+    g.fillStyle = color; g.font = 'bold 40px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 48, 490);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    this.mesh(new THREE.PlaneGeometry(w, w * 96 / 512), new THREE.MeshBasicMaterial({ map: t }), x, y, z).rotation.y = ry;
+  }
+  terminal(x, z, text, y = 0) {
+    const M = this.M; this.box(M.dark, x, y + .5, z, 1.1, 1, .7); this.box(M.cyan, x, y + 1.35, z, .9, .6, .08, false); this.box(M.dark, x, y + 1.35, z - .08, 1, .7, .08, false);
+    this.signs.push({ x, y, z, text });
+  }
+  furnish() {
+    const M = this.M, chair = (x, z, fallen) => { this.put(this.boxGeo, M.dark, x, fallen ? .25 : .55, z, .7, .12, .7, 0, x, fallen ? 1.4 : 0); this.put(this.boxGeo, M.dark, x, fallen ? .12 : 1, z + .35, .7, .8, .1, fallen ? 1.5 : 0, x); };
+    const papers = (x, z) => { for (let i = 0; i < 12; i++) this.put(this.boxGeo, M.white, x + Math.random() * 3 - 1.5, .025 + i * .001, z + Math.random() * 3 - 1.5, .3, .01, .42, 0, Math.random() * 6); };
+    // server vault
+    for (const x of [-32, -28, -22, -18]) for (let z = -32; z <= -17; z += 3) {
+      this.box(M.dark, x, 1.5, z, 1.4, 3, 2.2);
+      for (let i = 0; i < 9; i++) for (const s of [-.72, .72]) this.box([M.led, M.blue, M.led, M.red][(i + z & 3)], x + s, .5 + i * .27, z - .7 + Math.random() * 1.4, .03, .05, .14, false);
+    }
+    this.cyl(M.dark, -25, .06, -24, .08, 16, 'x'); this.terminal(-25, -15, 'IT LOG, day 39: Something is writing to the archive at night. We did not schedule it.');
+    // reactor hall
+    for (const x of [-8, 8]) for (const z of [-30, -19]) {
+      this.cyl(M.rust, x, 1.5, z, 1.7, 4.6, 'x', false); this.solid(x, 1.6, z, 4.6, 3.2, 3.2);
+      for (const o of [-1.6, 0, 1.6]) this.cyl(M.steel, x + o, 1.5, z, 1.82, .25, 'x');
+      this.box(M.yellow, x, .15, z, 5.2, .3, 3.8); this.cyl(M.steel, x, 4, z, .35, 2);
+      const fan = this.mesh(new THREE.TorusKnotGeometry(.7, .16, 48, 6, 2, 5), M.steel, x + (x < 0 ? 2.5 : -2.5), 1.5, z); fan.rotation.y = Math.PI / 2; this.spin.push(fan);
+    }
+    for (const y of [2.5, 3.2, 3.9]) this.cyl(y > 3 ? M.steel : M.rust, 0, y, -35.3, .2, 26, 'x');
+    this.sign('DANGER · HIGH PRESSURE', 0, 4.4, -12.3, Math.PI, 5, '#ffb070'); this.terminal(3, -15, 'ENGINEERING, day 40: Generator 3 keeps cycling. The knocking on the hull matches its rhythm.');
+    // observatory
+    for (const x of [20, 25, 30]) { this.box(M.cloth, x, .3, -28, 3, .6, 1); this.box(M.cloth, x, .9, -27.6, 3, .6, .2); }
+    this.cyl(M.steel, 31, .8, -32, .12, 1.6, 'y', true); this.put(this.cylGeo, M.white, 31, 1.8, -32, .3, 2, .3, 1.3, .4);
+    this.sign('DEPTH 3 812 m', 14.3, 3.6, -30, Math.PI / 2); this.terminal(17, -17, 'DR. OSEI, day 41: The lights outside are not fish. They turn when we turn ours off.'); papers(23, -20);
+    // research lab
+    for (const x of [-31, -20]) for (const z of [-7, 6]) {
+      this.box(M.white, x, .95, z, 5, .15, 1.8); this.box(M.steel, x, .45, z, 4.6, .9, 1.4);
+      for (let i = -2; i < 3; i++) { this.cyl(i & 1 ? M.cyan : M.glass, x + i * .8, 1.25, z, .12, .45); }
+      this.box(M.dark, x + 2, 1.35, z, .35, .65, .5, false); chair(x, z + 1.7, x < -25 && z > 0);
+    }
+    for (let z = -8; z <= 8; z += 4) {
+      this.cyl(M.dark, -34, .3, z, .9, .6, 'y', true); this.cyl(M.glass, -34, 1.9, z, .75, 2.6, 'y', true); this.cyl(M.dark, -34, 3.35, z, .9, .3);
+      this.put(new THREE.IcosahedronGeometry(1), z ? M.cyan : M.red, -34, 1.9, z, .3, z ? .7 : .2, .3, z, z);
+    }
+    this.terminal(-17, 7, 'LAB NOTE: Specimen 5 tank found empty, lid still sealed from the outside.'); papers(-25, 0);
+    // atrium: the original crystal becomes the research core
+    this.box(M.dark, 0, .2, -4, 5, .4, 5); this.box(M.steel, 0, .6, -4, 3, .4, 3);
+    for (const x of [-9, 9]) for (const z of [-7, 7]) { this.cyl(M.steel, x, 2.5, z, .6, 5, 'y', true); this.cyl(M.cyan, x, 3.8, z, .66, .12); this.cyl(M.dark, x, .25, z, .9, .5, 'y', true); }
+    this.sign('HELIX DEEP RESEARCH STATION', 0, 4.35, -11.7, 0, 7);
+    // cargo storage (crate steps are climbable)
+    for (let i = 1; i <= 4; i++) this.box(M.yellow, 33, i * .25, 9.5 - i * 1.6, 2.4, i * .5, 1.6);
+    this.box(M.yellow, 33, 1, -.5, 3, 2, 5);
+    for (const [x, z, s, n] of [[19, -7, 2, 2], [22, -8, 1.6, 1], [20, 7, 2.4, 1], [29, -8, 1.8, 2], [24, 4, 1.2, 1]]) for (let i = 0; i < n; i++) this.box(i ? M.rust : M.steel, x + i * .2, s / 2 + i * s, z, s, s, s);
+    for (let i = 0; i < 7; i++) this.cyl(i % 3 ? M.rust : M.blue, 17 + (i % 4) * 1.1, .65, 2 + (i / 4 | 0) * 1.2, .48, 1.3, 'y', true);
+    this.put(this.cylGeo, M.rust, 27, .48, -2, .48, 1.3, .48, 0, .6, Math.PI / 2); this.terminal(27, 9, 'MANIFEST: 12 dive suits logged in. 9 on racks. No airlock cycles recorded.');
+    // crew quarters
+    for (const x of [-32, -26, -20, -14]) { for (const y of [.5, 2]) { this.box(M.steel, x, y, 33, 2, .2, 3.6); this.box(M.cloth, x, y + .2, 33, 1.9, .2, 3.4, false); } for (const s of [-1, 1]) this.box(M.dark, x + s, 1.3, 31.3, .12, 2.6, .12); }
+    this.box(M.white, -20, .8, 20, 5, .15, 2); this.box(M.dark, -20, .4, 20, .4, .8, .4);
+    for (let i = 0; i < 4; i++) { chair(-22 + i * 1.4, 22, i === 2); this.cyl(M.orange, -21.5 + i, 1, 20, .09, .2); }
+    this.sign('DAYS WITHOUT SURFACE CONTACT: 41', -20, 3.5, 12.3, 0, 6, '#ffb070'); this.terminal(-7, 30, 'JONAS: Saved you a plate. If the alarm goes again, meet me in the upper gallery.');
+    // security checkpoint
+    for (const s of [-1, 1]) { this.box(M.dark, s * 2.2, .6, 20, 1.1, 1.2, 2.5); this.box(M.steel, s * 1.4, 1.5, 28, .25, 3, .6); this.run(M.red, 'z', s * 2.72, 13, 35, 2.6, .08, .06, false); }
+    this.box(M.steel, 0, 3.1, 28, 3, .25, .6, false); this.box(M.red, 0, 2.93, 28, 2.5, .05, .1, false);
+    this.sign('SECURITY · LOCKDOWN LIFTED BY ??', 0, 4.2, 12.3, 0, 4.5, '#ff7080'); papers(1, 31);
+    // lift and gallery
+    this.sign('LIFT · UPPER GALLERY', 10, 4, 12.3, 0, 4);
+    for (const x of [18, 24, 30]) { this.box(M.cloth, x, 5.3, 32, 3, .6, 1); this.box(M.steel, x, .7, 32, 1.6, 1.4, 1.6); this.cyl(M.cyan, x, 1.5, 32, .5, .15); }
+    this.terminal(33, 21, 'FINAL ENTRY: The sub never came. We are leaving the lamps on so it can find you.', 5);
+  }
+  ocean() {
+    const M = this.M, o = new THREE.Object3D(), ground = this.mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ color: 0x1b3a3c, roughness: 1 }), 0, -.25, 0);
+    ground.rotation.x = -Math.PI / 2;
+    const outside = () => { const a = Math.random() * 6.283, r = (38.5 + Math.random() ** 2 * 18) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); return [Math.cos(a) * r, Math.sin(a) * r]; };
+    const scatter = (geo, mat, n, size) => {
+      const m = new THREE.InstancedMesh(geo, mat, n);
+      for (let i = 0; i < n; i++) { const [x, z] = outside(), [sx, sy] = size(); o.position.set(x, sy * .4, z); o.scale.set(sx, sy, sx); o.rotation.set(0, i, Math.random() * .3 - .15); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }
+      this.scene.add(m);
+    };
+    scatter(new THREE.DodecahedronGeometry(1), new THREE.MeshStandardMaterial({ color: 0x3d5c60, roughness: .9, flatShading: true }), 130, () => { const s = .5 + Math.random() * 2.5; return [s, s * (.6 + Math.random())]; });
+    scatter(new THREE.ConeGeometry(.3, 1, 5), new THREE.MeshStandardMaterial({ color: 0x2f8a5a, emissive: 0x0d3a24 }), 220, () => [.4 + Math.random() * .6, 2 + Math.random() * 6]);
+    scatter(new THREE.IcosahedronGeometry(1), M.cyan, 60, () => [.12, .25]);
+    this.fish = new THREE.InstancedMesh(new THREE.ConeGeometry(.22, 1.1, 5).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x9fd8e8, emissive: 0x1c5068 }), 70);
+    this.fish.frustumCulled = false; this.scene.add(this.fish); this.dummy = o;
+    const pts = new Float32Array(1200 * 3);
+    for (let i = 0; i < pts.length; i += 3) pts.set([(Math.random() - .5) * 90, Math.random() * 10, (Math.random() - .5) * 90], i);
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    this.motes = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xa8fff0, size: .045, transparent: true, opacity: .55, depthWrite: false }));
+    this.scene.add(this.motes);
+    this.crystal = this.mesh(new THREE.OctahedronGeometry(1.1), new THREE.MeshPhysicalMaterial({ color: 0x9ffff0, emissive: 0x1d9c8a, roughness: .08, metalness: .3, clearcoat: 1, flatShading: true }), 0, 3, -4);
+    this.ring = this.mesh(new THREE.TorusGeometry(1.8, .06, 8, 48), M.orange, 0, 3, -4);
+    this.steam = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 180 }, (_, i) => i % 3 === 1 ? Math.random() * 2 : (Math.random() - .5) * (i % 3 ? 3 : 18))), 3)), new THREE.PointsMaterial({ color: 0xffd0b0, size: .25, transparent: true, opacity: .18, depthWrite: false }));
+    this.scene.add(this.steam);
+  }
+  update(t, p) {
+    const dt = Math.min(.1, t - this.last); this.last = t; const { x, y, z } = p.pos;
+    for (const d of this.doors) {
+      const shut = this.locked(d), near = !shut && Math.hypot(x - d.x, z - d.z) < 4.2 && y < 3.6;
+      for (const { m } of d.leaves) m.children[0].material = shut ? this.M.red : this.M.cyan;
+      d.open = Math.max(0, Math.min(1, d.open + (near ? dt : -dt) * 2.2));
+      for (const { m, side } of d.leaves) m.position[d.ax] = d.d + side * (1 + d.open * 1.85);
+      d.open > .7 ? d.box.makeEmpty() : d.box.copy(d.closed);
+    }
+    // lift: moves only when called, and carries whoever stands on it
+    const e = this.elevator, inside = x > 8 && x < 12 && z > 14 && z < 18, on = inside && y >= e.y - .15 && y < e.y + 1.6;
+    const blocked = inside && !on && e.target < e.y && e.y - y < 2.1;
+    if (!blocked) e.y += Math.max(-1.6 * dt, Math.min(1.6 * dt, e.target - e.y));
+    e.box.min.y = e.y - .3; e.box.max.y = e.y; e.mesh.position.y = e.y - .15;
+    if (on && p.vy <= 0) { p.pos.y = e.y; p.grounded = true; }
+    // lamps and fog follow the player's area
+    const here = z > 12 ? (x < -3 ? 6 : x > 3 ? 8 : 7) : (z < -12 ? 0 : 3) + (x < -14 ? 0 : x > 14 ? 2 : 1);
+    if (here !== this.room) {
+      this.room = here; const [, cx, cz] = ROOMS[here];
+      [...ROOMS].sort((a, b) => Math.hypot(a[1] - cx, a[2] - cz) - Math.hypot(b[1] - cx, b[2] - cz)).slice(0, 4)
+        .forEach((r, i) => { this.lamps[i].color.setHex(r[3]); this.lamps[i].position.set(r[1], 3.8, r[2]); });
+      this.fogColor = new THREE.Color(ROOMS[here][4]); $('#zone').textContent = ROOMS[here][0];
+    }
+    this.scene.fog.color.lerp(this.fogColor, Math.min(1, dt * 2)); this.scene.background.copy(this.scene.fog.color);
+    const power = !!this.state.power;
+    if (power) for (const f of this.spin) f.rotation.x = t * 3;
+    for (const l of this.lamps) l.intensity = power ? 45 : 20;
+    this.hemi ||= this.scene.children.find(o => o.isHemisphereLight);
+    this.hemi.intensity = power ? 1.15 : .7; this.M.cyan.emissiveIntensity = power ? 1.6 : .6;
+    this.crystal.rotation.y = t * .5; this.crystal.position.y = 3 + Math.sin(t) * .2; this.ring.rotation.set(t * .4, t * .25, 0);
+    this.M.led.emissiveIntensity = Math.sin(t * 7) > -.3 ? 2 : .3; this.M.red.emissiveIntensity = 1 + Math.sin(t * 3);
+    this.motes.position.y = Math.sin(t * .2) * .5;
+    this.steam.position.set(0, .5 + (t * .6) % 2, -24.5);
+    for (let i = 0; i < 70; i++) {
+      const a = i * .9 % 6.283 + t * (.04 + i % 5 * .008), c = Math.cos(a), s = Math.sin(a), r = (39 + i % 9) / Math.max(Math.abs(c), Math.abs(s));
+      this.dummy.position.set(c * r, 1 + i % 11 * .65 + Math.sin(t + i) * .3, s * r); this.dummy.rotation.set(0, -a, 0); this.dummy.scale.setScalar(.6 + i % 4 * .3);
+      this.dummy.updateMatrix(); this.fish.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.fish.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/* ===== GAME: items, objectives, interaction, terminals ===== */
+class Game {
+  target = null; open = false; scan = 0; fine = matchMedia('(pointer:fine)').matches;
+  constructor(world, player, input) {
+    this.w = world; this.p = player; this.input = input; this.list = [];
+    this.s = world.state; this.ray = new THREE.Ray(); this.v = new THREE.Vector3();
+    this.build(); this.refresh();
+    $('#use').addEventListener('pointerdown', e => { e.preventDefault(); this.use(); });
+    addEventListener('keydown', e => {
+      if (e.repeat) return;
+      if (e.code === 'Escape') this.close();
+      if (e.code === 'KeyE') this.open ? this.close() : this.use();
+    });
+  }
+  add(x, y, z, label, act, range = 3) { const it = { at: new THREE.Vector3(x, y, z), label, act, range }; this.list.push(it); return it; }
+  item(key, name, mat, x, y, z, w, h, d) {
+    const mesh = this.w.mesh(this.w.boxGeo, this.w.M[mat], x, y, z); mesh.scale.set(w, h, d);
+    const it = this.add(x, y, z, () => 'Take ' + name, () => {
+      this.s[key] = true; mesh.visible = false; this.list.splice(this.list.indexOf(it), 1);
+      this.toast(name + ' collected'); this.refresh();
+    });
+    this.w.items.push(mesh);
+  }
+  console(x, z, ry) { // wall-less control pedestal
+    const w = this.w, m = w.mesh(w.boxGeo, w.M.dark, x, .6, z); m.scale.set(1, 1.2, .5); m.rotation.y = ry;
+    const face = w.mesh(w.boxGeo, w.M.orange, x, 1.3, z); face.scale.set(.6, .2, .3); face.rotation.y = ry;
+    w.solid(x, .7, z, .8, 1.4, .8);
+  }
+  build() {
+    const s = this.s, w = this.w;
+    this.item('blue', 'Blue keycard', 'blue', -18.5, 1.05, 20, .45, .08, .3);
+    this.item('red', 'Red keycard', 'red', -20, 1.1, 6.7, .45, .08, .3);
+    w.box(w.M.dark, 24, .4, 0, .8, .8, .8, false); w.solid(24, .4, 0, .8, .8, .8);
+    this.item('fuse', 'Reactor fuse', 'orange', 24, 1, 0, .2, .4, .2);
+    // log terminals, matched to the screens already placed in the world
+    for (const t of w.signs) this.add(t.x, t.y + 1.35, t.z, () => 'Access terminal', () => this.terminal(t));
+    for (const d of w.doors) this.add(d.x, 1.5, d.z, () => w.locked(d) ? 'Door locked' : null, () => this.door(d), 3.5);
+    for (const x of [-8, 8]) for (const z of [-30, -19]) this.add(x, 2, z, () => 'Inspect generator', () =>
+      this.show('GENERATOR ' + (x < 0 ? 'A' : 'B') + (z < -25 ? '1' : '2'), s.power ? 'Status: ONLINE\nOutput: 4.2 MW\nVibration: nominal' : 'Status: STOPPED\nNo ignition signal from the reactor console.'), 4);
+    this.console(0, -28, 0); this.add(0, 1.3, -28, () => 'Reactor console', () => this.reactor());
+    this.console(5, -33, 0); this.add(5, 1.3, -33, () => s.fused ? 'Check breaker' : 'Open breaker panel', () => this.breaker());
+    w.box(w.M.orange, 2.2, 1.35, 20, .5, .25, .8, false); this.add(2.2, 1.35, 20, () => 'Security console', () => this.security());
+    this.add(0, 3, -4, () => 'Examine core', () => this.show('RESEARCH CORE', s.power ? 'The crystal hums in time with the generators.' : 'The crystal is still glowing, although nothing is powering it.'), 4.5);
+    this.console(7.2, 16, Math.PI / 2); this.add(7.2, 1.3, 16, () => 'Call lift', () => this.lift(.05));
+    const m = w.mesh(w.boxGeo, w.M.orange, 12.8, 6.2, 18.5); m.scale.set(.4, .5, .3);
+    this.add(12.8, 6.2, 18.5, () => 'Call lift', () => this.lift(5));
+    this.ride = { label: () => w.elevator.y < 2.5 ? 'Ride lift up' : 'Ride lift down', act: () => this.lift(w.elevator.y < 2.5 ? 5 : .05) };
+  }
+  lift(level) {
+    if (!this.s.power) return this.toast('Lift has no power. Restart the reactor.');
+    this.w.elevator.target = level; this.toast('Lift moving');
+  }
+  door(d) {
+    const need = d.req.filter(k => k !== 'power' && !this.s[k]);
+    if (d.req.includes('power') && !this.s.power) return this.toast('No power to this door. Restart the reactor.');
+    if (need.length) return this.toast('Requires ' + need.join(' and ') + ' keycard');
+    d.unlocked = true; this.toast('Access granted');
+  }
+  terminal(t) {
+    const s = this.s;
+    if (t.x === -25 && t.z === -15) return this.show('SERVER VAULT ARCHIVE', t.text + (s.code ? '\n\nBeacon code: 7-KILO-3812 (saved)' : '\n\nEmergency beacon code available.'),
+      s.code ? [] : [['Download beacon code', () => { s.code = true; this.refresh(); this.terminal(t); }]]);
+    if (t.y === 5) return this.show('SURFACE BEACON', t.text + '\n\n' + (s.sent ? 'SIGNAL SENT. Rescue vessel responding. ETA 6 hours.' : s.code ? 'Code loaded: 7-KILO-3812' : 'Transmitter locked. Beacon code required (Server Vault).'),
+      s.code && !s.sent ? [['Transmit distress signal', () => { s.sent = true; this.refresh(); this.terminal(t); }]] : []);
+    this.show('STATION LOG', t.text);
+  }
+  security() {
+    const s = this.s, yes = v => v ? 'YES' : 'NO';
+    this.show('SECURITY CONSOLE', `Main power: ${s.power ? 'ONLINE' : 'EMERGENCY'}\nBlue card: ${yes(s.blue)} (Lab, Storage)\nRed card: ${yes(s.red)} (Reactor)\nServer Vault and Observatory: need main power`);
+  }
+  breaker() {
+    const s = this.s;
+    this.show('BREAKER PANEL', s.fused ? 'Fuse seated. Circuit closed.' : 'Main fuse is blown. ' + (s.fuse ? 'You have a spare.' : 'A spare is logged in Cargo Storage.'),
+      !s.fused && s.fuse ? [['Install fuse', () => { s.fused = true; s.fuse = false; this.refresh(); this.breaker(); }]] : []);
+  }
+  reactor(msg = '') {
+    const s = this.s;
+    const text = `Breaker: ${s.fused ? 'CLOSED' : 'OPEN'}\nCoolant pump: ${s.pump ? 'RUNNING' : 'OFF'}\nReactor: ${s.power ? 'ONLINE' : 'OFFLINE'}\n\n${msg}`;
+    this.show('REACTOR CONTROL', text, s.power ? [] : [
+      [s.pump ? 'Stop coolant pump' : 'Start coolant pump', () => { s.pump = !s.pump; this.reactor(); }],
+      ['Ignite reactor', () => {
+        if (!s.fused) return this.reactor('FAULT: breaker open. Replace the main fuse.');
+        if (!s.pump) return this.reactor('ABORTED: no coolant flow.');
+        s.power = true; this.refresh(); this.reactor('Main power restored.');
+      }]
+    ]);
+  }
+  show(title, text, buttons = []) {
+    this.open = true; document.exitPointerLock?.();
+    $('#panel h2').textContent = title; $('#panel p').textContent = text;
+    const row = $('#panel nav'); row.textContent = '';
+    for (const [label, fn] of [...buttons, ['Close', () => this.close()]]) {
+      const b = document.createElement('button'); b.textContent = label; b.onclick = fn; row.append(b);
+    }
+    $('#panel').hidden = false;
+  }
+  close() { this.open = false; $('#panel').hidden = true; }
+  toast(text) { const el = $('#toast'); el.textContent = text; el.hidden = false; clearTimeout(this.timer); this.timer = setTimeout(() => el.hidden = true, 2600); }
+  refresh() {
+    const s = this.s;
+    $('#obj').textContent = '◆ ' + (s.sent ? 'Rescue is on the way. Explore freely.'
+      : !s.blue ? 'Find the blue keycard in Crew Quarters'
+      : !s.fuse && !s.fused ? 'Get the spare fuse from Cargo Storage'
+      : !s.red ? 'Find the red keycard in the Research Lab'
+      : !s.fused ? 'Install the fuse at the Reactor Hall breaker'
+      : !s.power ? 'Restart the reactor at its console'
+      : !s.code ? 'Download the beacon code in the Server Vault'
+      : 'Ride the lift and transmit from the Upper Gallery');
+    $('#inv').textContent = [s.blue && 'Blue card', s.red && 'Red card', s.fuse && 'Fuse', s.code && 'Beacon code'].filter(Boolean).join(' · ');
+  }
+  clear(eye, at) { // nothing solid between the eye and the object
+    const dist = eye.distanceTo(at); this.ray.origin.copy(eye); this.ray.direction.copy(at).sub(eye).normalize();
+    return !this.w.physics.boxes.some(b => !b.containsPoint(at) && this.ray.intersectBox(b, this.v) && eye.distanceTo(this.v) < dist - .9);
+  }
+  update(dt, camera) {
+    this.w.items.forEach(m => m.rotation.y += dt * 2);
+    if (this.open) { this.input.move = { x: 0, y: 0 }; this.input.keys.clear(); this.input.jump = false; }
+    if ((this.scan -= dt) > 0) return;
+    this.scan = .1;
+    const eye = camera.position, look = camera.getWorldDirection(new THREE.Vector3()), dir = new THREE.Vector3();
+    let best = null, score = .8;
+    for (const it of this.list) {
+      if (eye.distanceTo(it.at) > it.range || !it.label()) continue;
+      const dot = dir.copy(it.at).sub(eye).normalize().dot(look);
+      if (dot > score && this.clear(eye, it.at)) { best = it; score = dot; }
+    }
+    const e = this.w.elevator, p = this.p.pos;
+    if (!best && p.x > 8 && p.x < 12 && p.z > 14 && p.z < 18 && Math.abs(p.y - e.y) < .5 && Math.abs(e.target - e.y) < .01) best = this.ride;
+    this.target = this.open ? null : best;
+    $('#use').hidden = $('#prompt').hidden = !this.target;
+    if (this.target) $('#prompt').textContent = (this.fine ? '[E] ' : '') + this.target.label();
+  }
+  use() { if (!this.open && this.target) { this.target.act(); this.scan = 0; } }
+}
+
+/* ===== ENGINE ===== */
+class Engine {
+  constructor() {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.prepend(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0b2b36);
+    this.scene.fog = new THREE.FogExp2(0x0b2b36, .024);
+    this.camera = new THREE.PerspectiveCamera(70, 1, .1, 150);
+    this.camera.rotation.order = 'YXZ';
+
+    this.scene.add(new THREE.HemisphereLight(0x8fdcee, 0x0a1a18, 1.1));
+    this.sun = new THREE.DirectionalLight(0xcdefff, 2.2);
+    Object.assign(this.sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 70 });
+    this.sun.shadow.bias = -.0005; this.sun.shadow.normalBias = .03;
+    this.scene.add(this.sun, this.sun.target);
+
+    // small generated environment map for metal and glass reflections
+    const env = new THREE.Scene(); env.background = new THREE.Color(0x10262e);
+    for (const [c, x, y] of [[0x9fe8ff, 0, 5], [0xff9a60, -5, 1], [0x40ffd0, 5, 0]]) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(3, 1, 3), new THREE.MeshBasicMaterial({ color: c })); m.position.set(x, y, 0); env.add(m);
+    }
+    const pm = new THREE.PMREMGenerator(this.renderer); this.scene.environment = pm.fromScene(env, .04).texture; pm.dispose();
+
+    this.physics = new Physics();
+    this.input = new Input(this.renderer.domElement);
+    this.player = new Player();
+    this.world = new World(this.scene, this.physics);
+    this.game = new Game(this.world, this.player, this.input);
+    addEventListener('resize', () => this.resize());
+  }
+  setQuality(name) {
+    const q = this.quality = QUALITY[name] || QUALITY.medium;
+    this.renderer.shadowMap.enabled = this.sun.castShadow = q.shadow > 0;
+    if (q.shadow) {
+      this.sun.shadow.mapSize.set(q.shadow, q.shadow);
+      this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    }
+    this.world.lamps.forEach(l => l.visible = q.lamps);
+    this.world.motes.geometry.setDrawRange(0, q.particles);
+    this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; });
+    document.querySelectorAll('#q button').forEach(b => b.classList.toggle('on', b.dataset.q === name));
+    try { localStorage.setItem('quality', name); } catch {}
+    this.resize();
+  }
+  resize() {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.dpr));
+    this.renderer.setSize(document.body.clientWidth, document.body.clientHeight);
+    this.camera.aspect = 16 / 9;
+    this.camera.updateProjectionMatrix();
+  }
+  start() {
+    const STEP = 1 / 60;
+    let last = performance.now(), acc = 0, frames = 0, since = last;
+    this.renderer.setAnimationLoop(now => {
+      const dt = Math.max(0, Math.min(.1, (now - last) / 1000)); last = now; acc += dt;
+      const p = this.player, i = this.input;
+      p.yaw -= i.look.x * .004;
+      p.pitch = Math.max(-1.4, Math.min(1.4, p.pitch - i.look.y * .004));
+      i.look.x = i.look.y = 0;
+      this.game.update(dt, this.camera);
+      while (acc >= STEP) { p.update(STEP, i, this.physics); acc -= STEP; }
+      this.world.update(now / 1000, p);
+      this.camera.position.set(p.pos.x, p.pos.y + PLAYER.eye + p.lift, p.pos.z);
+      this.camera.rotation.set(p.pitch, p.yaw, 0);
+      this.sun.position.set(p.pos.x + 12, 28, p.pos.z + 8);
+      this.sun.target.position.set(p.pos.x, 0, p.pos.z);
+      this.renderer.render(this.scene, this.camera);
+      frames++;
+      if (now - since > 500) { $('#fps').textContent = Math.round(frames * 1000 / (now - since)) + ' fps'; frames = 0; since = now; }
+    });
+  }
+}
+
+/* ===== BOOT ===== */
+try {
+  progress(50, 'Building the world'); await nextFrame();
+  const engine = new Engine();
+  let saved = 'medium';
+  try { saved = localStorage.getItem('quality') || saved; } catch {}
+  engine.setQuality(saved);
+  document.querySelectorAll('#q button').forEach(b => b.onclick = () => engine.setQuality(b.dataset.q));
+  progress(80, 'Compiling shaders'); await nextFrame();
+  engine.renderer.compile(engine.scene, engine.camera);
+  engine.start();
+  progress(100, 'Ready');
+  setTimeout(() => { $('#load').style.opacity = 0; setTimeout(() => $('#load').remove(), 600); }, 300);
+} catch (e) {
+  console.error(e);
+  progress(50, 'Could not start 3D: ' + e.message);
+}
+</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+</body>
+</html>
