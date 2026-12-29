@@ -1,6 +1,6 @@
 // Offline support. The page itself is checked for updates on every online visit, so a new
 // index.html shows up straight away. If you replace three.module.js or an icon, raise VERSION.
-const VERSION = 2;
+const VERSION = 3;
 const CACHE = 'abyssal-v' + VERSION;
 const CORE = ['./', 'three.module.js'];                             // the game cannot run without these
 const EXTRA = ['manifest.json', 'icon-192.png', 'icon-512.png'];
